@@ -93,6 +93,7 @@ async function refresh() {
       for (const e of find(await get(`${FEED}/races/${raceId}/entries`), o => o.name || o.yachtname || o.boatname))
         names[pick(e, 'entryid', 'id')] = e;
     }
+    if (!boats.length) fleet();
     const status = await get(`${FEED}/races/${raceId}/at/live/status`);
     const rows = find(status, o => pick(o,'lat','latitude') !== undefined && pick(o,'lon','lng','longitude') !== undefined);
     if (!rows.length) throw new Error('the feed has no positions yet');
@@ -113,9 +114,17 @@ async function refresh() {
   }
 }
 
+// Entry list, shown until positions arrive
+function fleet() {
+  const all = Object.values(names).map(e => ({name: String(pick(e,'name','yachtname','boatname')),
+    sail: pick(e,'sailnumber','sailno','sail') ?? ''})).sort((a, b) => a.name.localeCompare(b.name));
+  $('list').innerHTML = `<li style="padding:8px 10px"><b>Fleet: ${all.length} yachts</b></li>` +
+    all.map(e => `<li style="padding:6px 10px;border-top:1px solid var(--line)">${esc(e.name)} <small>${esc(e.sail)}</small></li>`).join('');
+}
+
 function draw() {
   const scroll = $('list').scrollTop;
-  $('list').innerHTML = '';
+  $('list').innerHTML = `<li style="padding:8px 10px"><b>Fleet: ${boats.length} yachts</b></li>`;
   const live = new Set(boats.map(b => String(b.id)));
   for (const id in markers) if (!live.has(id)) { markers[id].remove(); delete markers[id]; }
   boats.forEach((b, i) => {
