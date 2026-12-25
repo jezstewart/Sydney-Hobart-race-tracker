@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sydney to Hobart 2026 tracker</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{--bg:#f3f7f8;--ink:#08263a;--line:#c5d6dd;--sel:#ffd84d;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#07202f;--ink:#e6f1f5;--line:#1f4256;--sel:#6b5700;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:14px/1.35 system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+header{padding:8px 12px;border-bottom:3px solid #d7263d}
+h1{font-size:17px;margin:0}
+main{flex:1;display:flex;min-height:0}
+#list{width:min(280px,40%);overflow-y:auto;margin:0;padding:0;list-style:none;border-right:1px solid var(--line)}
+#list button{all:unset;box-sizing:border-box;display:block;width:100%;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer}
+#list button:focus-visible{outline:2px solid #d7263d;outline-offset:-2px}
+#list button.on{background:var(--sel)}
+#list small{display:block;opacity:.75}
+#map{flex:1}
+.leaflet-popup-content td{padding:1px 8px 1px 0}
+</style>
+</head>
+<body>
+<header><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
+<main><ol id="list"></ol><div id="map"></div></main>
+<script>
+const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
+const START = new Date('2026-12-26T13:00:00+11:00');
+let raceId = new URLSearchParams(location.search).get('race');
+let names = {}, boats = [], selected = null, updated = null;
+const markers = {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const map = L.map('map').setView([-38.5, 150], 6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {maxZoom: 16, attribution: '© OpenStreetMap. Positions: CYCA'}).addTo(map);
+L.control.scale({metric: true, imperial: false}).addTo(map);
+
+async function get(url) {
+  const r = await fetch(url, {cache: 'no-store'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+// Lower-cases keys and lifts nested objects, so small differences in the feed don't matter
+function flat(o, out = {}) {
+  for (const [k, v] of Object.entries(o || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, out);
+    else if (!(k.toLowerCase() in out)) out[k.toLowerCase()] = v;
+  }
+  return out;
+}
+// Finds every object in a response that passes the test
+function find(node, test, found = []) {
+  if (!node || typeof node !== 'object') return found;
+  if (!Array.isArray(node) && test(flat(node))) found.push(flat(node));
+  else Object.values(node).forEach(v => find(v, test, found));
+  return found;
+}
+const pick = (o, ...keys) => keys.map(k => o[k]).find(v => v !== undefined && v !== null && v !== '');
+const num = v => v === undefined ? null : Number.isFinite(+v) ? +v : null;
+
+async function findRace() {
+  const series = find(await get(FEED + '/years/2026/series'), o => o.id || o.seriesid);
+  let best = null;
+  for (const s of series) {
+    const races = find(await get(`${FEED}/series/${pick(s,'seriesid','id')}/races`), o => o.id || o.raceid);
+    for (const r of races) {
+      const id = pick(r, 'raceid', 'id');
+      if (!JSON.stringify(r).includes('2026-12-2')) continue;
+      const n = find(await get(`${FEED}/races/${id}/entries`), o => o.name || o.yachtname || o.boatname).length;
+      if (!best || n > best.n) best = {id, n};
+    }
+  }
+  if (!best) throw new Error('no race found. Add ?race=ID to the address');
+  return best.id;
+}
+
+const retired = b => /retir|dnf|dns|withdr/i.test(b.status);
+const done = b => /finish/i.test(b.status);
+function order(a, b) {
+  return retired(a) - retired(b) || done(b) - done(a) || (a.dtg ?? 1e9) - (b.dtg ?? 1e9);
+}
+
+async function refresh() {
+  try {
+    if (!raceId) raceId = await findRace();
+    if (!Object.keys(names).length) {
+      for (const e of find(await get(`${FEED}/races/${raceId}/entries`), o => o.name || o.yachtname || o.boatname))
+        names[pick(e, 'entryid', 'id')] = e;
+    }
+    const status = await get(`${FEED}/races/${raceId}/at/live/status`);
+    const rows = find(status, o => pick(o,'lat','latitude') !== undefined && pick(o,'lon','lng','longitude') !== undefined);
+    if (!rows.length) throw new Error('the feed has no positions yet');
+    boats = rows.map(p => {
+      const id = pick(p, 'entryid', 'id'), e = names[id] || {};
+      return {id,
+        name: pick(e,'name','yachtname','boatname') ?? pick(p,'name','yachtname') ?? 'Yacht ' + id,
+        sail: pick(e,'sailnumber','sailno','sail') ?? '',
+        type: pick(e,'design','yachttype','type','class') ?? '',
+        lat: num(pick(p,'lat','latitude')), lon: num(pick(p,'lon','lng','longitude')),
+        sog: num(p.sog), cog: num(p.cog), dtg: num(p.dtg), status: String(p.status ?? '')};
+    }).filter(b => b.lat !== null && b.lon !== null).sort(order);
+    updated = new Date();
+    draw();
+    $('msg').textContent = `${boats.length} yachts. Checked ${updated.toLocaleTimeString()}`;
+  } catch (err) {
+    $('msg').textContent = `Couldn’t update: ${err.message}.` + (updated ? ` Showing ${updated.toLocaleTimeString()} positions.` : '');
+  }
+}
+
+function draw() {
+  const scroll = $('list').scrollTop;
+  $('list').innerHTML = '';
+  const live = new Set(boats.map(b => String(b.id)));
+  for (const id in markers) if (!live.has(id)) { markers[id].remove(); delete markers[id]; }
+  boats.forEach((b, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="${b.id === selected ? 'on' : ''}"><b>${i + 1}. ${esc(b.name)}</b>
+      <small>${retired(b) ? 'Retired' : done(b) ? 'Finished' : b.dtg === null ? '' : b.dtg.toFixed(1) + ' nm to go'}</small></button>`;
+    li.firstChild.onclick = () => { map.setView([b.lat, b.lon], Math.max(map.getZoom(), 9)); select(b.id); };
+    $('list').append(li);
+    if (!markers[b.id]) {
+      markers[b.id] = L.circleMarker([b.lat, b.lon], {radius: 7, weight: 2, color: '#fff', fillOpacity: 1})
+        .addTo(map).bindPopup('');
+      markers[b.id].on('click', () => select(b.id));
+    }
+    markers[b.id].setLatLng([b.lat, b.lon]).setStyle({fillColor: retired(b) ? '#777' : i === 0 ? '#e8a200' : '#d7263d'});
+    if (markers[b.id].isPopupOpen()) popup(b);
+  });
+  $('list').scrollTop = scroll;
+}
+
+function select(id) {
+  selected = id;
+  const b = boats.find(x => x.id === id);
+  draw();
+  markers[id].openPopup();
+  popup(b);
+}
+
+async function popup(b) {
+  const mins = Math.max(0, Math.floor((Date.now() - START) / 60000));
+  const elapsed = retired(b) || done(b) ? 'See official results'
+    : `${Math.floor(mins / 1440)}d ${Math.floor(mins / 60) % 24}h ${mins % 60}m`;
+  const html = wind => `<b>${esc(b.name)}</b> ${esc(b.sail)}<br>${esc(b.type)}<table>
+    <tr><td>Elapsed</td><td>${elapsed}</td></tr>
+    <tr><td>Speed</td><td>${b.sog === null ? 'No data' : b.sog.toFixed(1) + ' kn'}</td></tr>
+    <tr><td>Course over ground</td><td>${b.cog === null ? 'No data' : Math.round(b.cog) + '°'}</td></tr>
+    <tr><td>Wind (model)</td><td>${wind}</td></tr></table>`;
+  markers[b.id].setPopupContent(html('Loading…'));
+  let wind = 'Unavailable';
+  try {
+    const c = (await get(`https://api.open-meteo.com/v1/forecast?latitude=${b.lat}&longitude=${b.lon}&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn`)).current;
+    wind = `${Math.round(c.wind_speed_10m)} kn from ${Math.round(c.wind_direction_10m)}°`;
+  } catch {}
+  markers[b.id].setPopupContent(html(wind));
+}
+
+refresh();
+setInterval(refresh, 60000);
+</script>
+</body>
+</html>
