@@ -30,7 +30,7 @@ main{flex:1;display:flex;min-height:0}
 <script>
 const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
 const START = new Date('2026-12-26T13:00:00+11:00');
-let raceId = new URLSearchParams(location.search).get('race') || '192';
+let raceId = new URLSearchParams(location.search).get('race');
 let names = {}, boats = [], selected = null, updated = null;
 const markers = {};
 const $ = id => document.getElementById(id);
@@ -64,20 +64,15 @@ function find(node, test, found = []) {
 const pick = (o, ...keys) => keys.map(k => o[k]).find(v => v !== undefined && v !== null && v !== '');
 const num = v => v === undefined ? null : Number.isFinite(+v) ? +v : null;
 
+// Checks race numbers in turn for the one starting 26 December 2026
 async function findRace() {
-  const series = find(await get(FEED + '/years/2026/series'), o => o.id || o.seriesid);
-  let best = null;
-  for (const s of series) {
-    const races = find(await get(`${FEED}/series/${pick(s,'seriesid','id')}/races`), o => o.id || o.raceid);
-    for (const r of races) {
-      const id = pick(r, 'raceid', 'id');
-      if (!JSON.stringify(r).includes('2026-12-2')) continue;
-      const n = find(await get(`${FEED}/races/${id}/entries`), o => o.name || o.yachtname || o.boatname).length;
-      if (!best || n > best.n) best = {id, n};
-    }
+  for (let from = 193; from < 273; from += 10) {
+    const batch = await Promise.all(Array.from({length: 10}, (_, i) =>
+      get(`${FEED}/races/${from + i}`).catch(() => null)));
+    const hit = batch.find(r => r && String(r.startDateTime).startsWith('2026-12-26'));
+    if (hit) return hit.raceId;
   }
-  if (!best) throw new Error('no race found. Add ?race=ID to the address');
-  return best.id;
+  throw new Error('no 2026 race found. Add ?race=ID to the address');
 }
 
 const retired = b => /retir|dnf|dns|withdr/i.test(b.status);
@@ -91,14 +86,14 @@ async function refresh() {
     if (!raceId) raceId = await findRace();
     if (!Object.keys(names).length) {
       for (const e of find(await get(`${FEED}/races/${raceId}/entries`), o => o.name || o.yachtname || o.boatname))
-        names[pick(e, 'entryid', 'id')] = e;
+        names[pick(e, 'raceentryid', 'entryid', 'id')] = e;
     }
     if (!boats.length) fleet();
     const status = await get(`${FEED}/races/${raceId}/at/live/status`);
     const rows = find(status, o => pick(o,'lat','latitude') !== undefined && pick(o,'lon','lng','longitude') !== undefined);
     if (!rows.length) throw new Error('the feed has no positions yet');
     boats = rows.map(p => {
-      const id = pick(p, 'entryid', 'id'), e = names[id] || {};
+      const id = pick(p, 'raceentryid', 'entryid', 'id'), e = names[id] || {};
       return {id,
         name: pick(e,'name','yachtname','boatname') ?? pick(p,'name','yachtname') ?? 'Yacht ' + id,
         sail: pick(e,'sailnumber','sailno','sail') ?? '',
