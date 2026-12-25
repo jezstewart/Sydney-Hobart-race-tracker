@@ -30,7 +30,7 @@ main{flex:1;display:flex;min-height:0}
 <script>
 const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
 const START = new Date('2026-12-26T13:00:00+11:00');
-let raceId = new URLSearchParams(location.search).get('race');
+let raceId = new URLSearchParams(location.search).get('race') || '192';
 let names = {}, boats = [], selected = null, updated = null;
 const markers = {};
 const $ = id => document.getElementById(id);
