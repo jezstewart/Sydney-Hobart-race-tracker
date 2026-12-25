@@ -21,12 +21,16 @@ main{flex:1;display:flex;min-height:0}
 #list button.on{background:var(--sel)}
 #list small{display:block;opacity:.75}
 #map{flex:1}
+#side{display:flex;flex-direction:column;width:min(280px,40%);border-right:1px solid var(--line);min-height:0}
+#side #list{width:auto;flex:1;border:0}
+#find,#fit{font:inherit;margin:6px 8px 0;padding:6px;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+#fit{margin-bottom:6px;cursor:pointer}
 .leaflet-popup-content td{padding:1px 8px 1px 0}
 </style>
 </head>
 <body>
 <header><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
-<main><ol id="list"></ol><div id="map"></div></main>
+<main><div id="side"><input id="find" type="search" placeholder="Find a yacht" aria-label="Find a yacht"><button id="fit">Show whole fleet</button><ol id="list"></ol></div><div id="map"></div></main>
 <script>
 const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
 const START = new Date('2026-12-26T13:00:00+11:00');
@@ -39,6 +43,10 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const map = L.map('map').setView([-38.5, 150], 6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   {maxZoom: 16, attribution: '© OpenStreetMap. Positions: CYCA'}).addTo(map);
+// Approximate rhumb line: Sydney Heads, Tasman Island, Storm Bay, finish
+const rhumb = L.polyline([[-33.83,151.30],[-43.26,148.04],[-43.28,147.78],[-43.06,147.43],
+  [-42.97,147.39],[-42.889,147.345]], {color: '#0b4f8a', weight: 2, dashArray: '8 6', interactive: false}).addTo(map);
+L.control.layers(null, {'Rhumb line': rhumb}, {collapsed: false}).addTo(map);
 L.control.scale({metric: true, imperial: false}).addTo(map);
 
 async function get(url) {
@@ -62,6 +70,12 @@ function find(node, test, found = []) {
   return found;
 }
 const pick = (o, ...keys) => keys.map(k => o[k]).find(v => v !== undefined && v !== null && v !== '');
+function filter() {
+  const q = $('find').value.trim().toLowerCase();
+  for (const li of $('list').querySelectorAll('li[data-name]')) li.hidden = !li.dataset.name.includes(q);
+}
+$('find').oninput = filter;
+$('fit').onclick = () => boats.length && map.fitBounds(boats.map(b => [b.lat, b.lon]), {padding: [30, 30]});
 const num = v => v === undefined ? null : Number.isFinite(+v) ? +v : null;
 
 // Checks race numbers in turn for the one starting 26 December 2026
@@ -103,7 +117,7 @@ async function refresh() {
     }).filter(b => b.lat !== null && b.lon !== null).sort(order);
     updated = new Date();
     draw();
-    $('msg').textContent = `${boats.length} yachts. Checked ${updated.toLocaleTimeString()}`;
+    $('msg').textContent = `${boats.length} of ${Object.keys(names).length} entries on the map. Checked ${updated.toLocaleTimeString()}`;
   } catch (err) {
     $('msg').textContent = `Couldn’t update: ${err.message}.` + (updated ? ` Showing ${updated.toLocaleTimeString()} positions.` : '');
   }
@@ -114,7 +128,8 @@ function fleet() {
   const all = Object.values(names).map(e => ({name: String(pick(e,'name','yachtname','boatname')),
     sail: pick(e,'sailnumber','sailno','sail') ?? ''})).sort((a, b) => a.name.localeCompare(b.name));
   $('list').innerHTML = `<li style="padding:8px 10px"><b>Fleet: ${all.length} yachts</b></li>` +
-    all.map(e => `<li style="padding:6px 10px;border-top:1px solid var(--line)">${esc(e.name)} <small>${esc(e.sail)}</small></li>`).join('');
+    all.map(e => `<li data-name="${esc(e.name.toLowerCase())}" style="padding:6px 10px;border-top:1px solid var(--line)">${esc(e.name)} <small>${esc(e.sail)}</small></li>`).join('');
+  filter();
 }
 
 function draw() {
@@ -124,8 +139,11 @@ function draw() {
   for (const id in markers) if (!live.has(id)) { markers[id].remove(); delete markers[id]; }
   boats.forEach((b, i) => {
     const li = document.createElement('li');
+    li.dataset.name = String(b.name).toLowerCase();
+    const lead = boats[0].dtg, gap = i && b.dtg !== null && lead !== null && !done(boats[0])
+      ? `, ${(b.dtg - lead).toFixed(1)} nm behind` : '';
     li.innerHTML = `<button class="${b.id === selected ? 'on' : ''}"><b>${i + 1}. ${esc(b.name)}</b>
-      <small>${retired(b) ? 'Retired' : done(b) ? 'Finished' : b.dtg === null ? '' : b.dtg.toFixed(1) + ' nm to go'}</small></button>`;
+      <small>${retired(b) ? 'Retired' : done(b) ? 'Finished' : b.dtg === null ? '' : b.dtg.toFixed(1) + ' nm to go' + gap}</small></button>`;
     li.firstChild.onclick = () => { map.setView([b.lat, b.lon], Math.max(map.getZoom(), 9)); select(b.id); };
     $('list').append(li);
     if (!markers[b.id]) {
@@ -136,6 +154,7 @@ function draw() {
     markers[b.id].setLatLng([b.lat, b.lon]).setStyle({fillColor: retired(b) ? '#777' : i === 0 ? '#e8a200' : '#d7263d'});
     if (markers[b.id].isPopupOpen()) popup(b);
   });
+  filter();
   $('list').scrollTop = scroll;
 }
 
@@ -152,6 +171,9 @@ async function popup(b) {
   const elapsed = retired(b) || done(b) ? 'See official results'
     : `${Math.floor(mins / 1440)}d ${Math.floor(mins / 60) % 24}h ${mins % 60}m`;
   const html = wind => `<b>${esc(b.name)}</b> ${esc(b.sail)}<br>${esc(b.type)}<table>
+    <tr><td>Place on the water</td><td>${boats.findIndex(x => x.id === b.id) + 1} of ${boats.length}</td></tr>
+    <tr><td>To go</td><td>${b.dtg === null ? 'No data' : b.dtg.toFixed(1) + ' nm'}</td></tr>
+    <tr><td>Position</td><td>${Math.abs(b.lat).toFixed(3)}° S, ${b.lon.toFixed(3)}° E</td></tr>
     <tr><td>Elapsed</td><td>${elapsed}</td></tr>
     <tr><td>Speed</td><td>${b.sog === null ? 'No data' : b.sog.toFixed(1) + ' kn'}</td></tr>
     <tr><td>Course over ground</td><td>${b.cog === null ? 'No data' : Math.round(b.cog) + '°'}</td></tr>
