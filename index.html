@@ -21,11 +21,13 @@ main{flex:1;display:flex;min-height:0}
 #list button.on{background:var(--sel)}
 #list small{display:block;opacity:.75}
 #map{flex:1}
-#info{position:relative;flex:none;max-height:40%;overflow-y:auto;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));border-top:3px solid #d7263d}
+#info{position:fixed;z-index:2000;left:8px;right:8px;margin:0 auto;max-width:640px;bottom:calc(10px + env(safe-area-inset-bottom,0px));max-height:45%;overflow-y:auto;padding:8px 12px;background:var(--bg);border:2px solid #d7263d;border-radius:14px;box-shadow:0 4px 16px #0006;font-size:13px}
 #info[hidden]{display:none}
-#close{position:absolute;top:6px;right:8px;font:inherit;padding:4px 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
-#details>b{font-size:16px}
-#details tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px 12px}
+#close{position:absolute;top:6px;right:8px;font:inherit;padding:3px 9px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+#details{line-height:1.25}
+#details>b{font-size:15px}
+#details table{width:100%;border-spacing:0;margin-top:4px}
+#details tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:3px 8px}
 #details tr{display:flex;flex-direction:column}
 #details td:first-child{font-size:11px;opacity:.7}
 #list li.row{display:flex;align-items:stretch}
@@ -325,7 +327,7 @@ function select(id) {
   $('info').scrollTop = 0;
   popup(b);
   map.invalidateSize();
-  map.panInside([b.lat, b.lon], {padding: [40, 40]});
+  map.panInside([b.lat, b.lon], {paddingTopLeft: [40, 40], paddingBottomRight: [40, $('info').offsetHeight + 40]});
   loadTrail(id);
 }
 
