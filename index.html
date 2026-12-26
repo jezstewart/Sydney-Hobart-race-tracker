@@ -138,6 +138,27 @@ async function findRace() {
   throw new Error('no 2026 race found. Add ?race=ID to the address');
 }
 
+// Colour by IRC division; yachts not in IRC are shown as PHS
+const COLOURS = {'IRC 0':'#e6194b','IRC 1':'#f58231','IRC 2':'#ffe119','IRC 3':'#3cb44b','IRC 4':'#4363d8',
+  'IRC 5':'#911eb4','PHS':'#00b8d4','Other':'#ffffff','Retired':'#666666'};
+function group(b) {
+  if (retired(b)) return 'Retired';
+  const irc = b.cats.find(c => c.name === 'IRC' && c.division !== '');
+  if (irc && COLOURS['IRC ' + irc.division]) return 'IRC ' + irc.division;
+  return b.cats.some(c => c.name === 'PHS') ? 'PHS' : 'Other';
+}
+const dot = g => `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #000;background:${COLOURS[g]}"></span>`;
+const legend = L.control({position: 'bottomleft'});
+legend.onAdd = () => {
+  const d = L.DomUtil.create('div');
+  d.style.cssText = 'background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 6px;font-size:11px';
+  d.innerHTML = '<details><summary style="cursor:pointer;padding:4px;font-weight:bold">Colour key</summary>' +
+    Object.keys(COLOURS).map(g => `${dot(g)} ${g}`).join('<br>') + '</details>';
+  L.DomEvent.disableClickPropagation(d);
+  return d;
+};
+legend.addTo(map);
+
 const retired = b => /retir|dnf|dns|withdr/i.test(b.status);
 const done = b => /finish/i.test(b.status);
 function order(a, b) {
@@ -189,11 +210,14 @@ function draw() {
   const live = new Set(boats.map(b => String(b.id)));
   for (const id in markers) if (!live.has(id)) { markers[id].remove(); delete markers[id]; }
   boats.forEach((b, i) => {
+    if (retired(b) && (i === 0 || !retired(boats[i - 1]))) {
+      $('list').insertAdjacentHTML('beforeend', `<li style="padding:8px 10px;border-bottom:1px solid var(--line)"><b>Retired: ${boats.filter(retired).length}</b></li>`);
+    }
     const li = document.createElement('li');
     li.dataset.name = String(b.name).toLowerCase();
     const lead = boats[0].dtg, gap = i && b.dtg !== null && lead !== null && !done(boats[0])
       ? `, ${(b.dtg - lead).toFixed(1)} nm behind` : '';
-    li.innerHTML = `<button class="${b.id === selected ? 'on' : ''}"><b>${i + 1}. ${esc(b.name)}</b>
+    li.innerHTML = `<button class="${b.id === selected ? 'on' : ''}"><b>${dot(group(b))} ${retired(b) ? '' : i + 1 + '. '}${esc(b.name)}</b>
       <small>${retired(b) ? 'Retired' : done(b) ? 'Finished' : b.dtg === null ? '' : b.dtg.toFixed(1) + ' nm to go' + gap}</small></button>`;
     li.firstChild.onclick = () => { map.setView([b.lat, b.lon], Math.max(map.getZoom(), 9)); select(b.id); };
     $('list').append(li);
@@ -202,7 +226,7 @@ function draw() {
         .addTo(map).bindPopup('');
       markers[b.id].on('click', () => select(b.id));
     }
-    markers[b.id].setLatLng([b.lat, b.lon]).setStyle({fillColor: retired(b) ? '#777' : i === 0 ? '#e8a200' : '#d7263d'});
+    markers[b.id].setLatLng([b.lat, b.lon]).setStyle({fillColor: COLOURS[group(b)], color: i === 0 && !retired(b) ? '#000' : '#fff', weight: i === 0 ? 4 : 2});
     if (markers[b.id].isPopupOpen()) popup(b);
   });
   filter();
@@ -230,7 +254,7 @@ async function popup(b) {
   const elapsed = retired(b) || done(b) ? 'See official results'
     : `${Math.floor(mins / 1440)}d ${Math.floor(mins / 60) % 24}h ${mins % 60}m`;
   const html = wind => `<b>${esc(b.name)}</b> ${esc(b.sail)}<br>${esc(b.type)}<table>
-    <tr><td>Place on the water</td><td>${boats.findIndex(x => x.id === b.id) + 1} of ${boats.length}</td></tr>
+    <tr><td>Place on the water</td><td>${retired(b) ? 'Retired' : `${boats.findIndex(x => x.id === b.id) + 1} of ${boats.filter(x => !retired(x)).length}`}</td></tr>
     <tr><td>To go</td><td>${b.dtg === null ? 'No data' : b.dtg.toFixed(1) + ' nm'}</td></tr>
     <tr><td>Position</td><td>${Math.abs(b.lat).toFixed(3)}° S, ${b.lon.toFixed(3)}° E</td></tr>
     ${handicap(b)}
