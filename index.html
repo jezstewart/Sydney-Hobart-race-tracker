@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sydney to Hobart 2026 tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#08263a">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -33,7 +38,8 @@ main{flex:1;display:flex;min-height:0}
 #list li.row{display:flex;align-items:stretch}
 #list button.star{width:34px;flex:none;text-align:center;font-size:20px}
 main.wide #side{display:none}
-#toggle{float:right;font:inherit;padding:6px 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;cursor:pointer}
+#install[hidden]{display:none}
+#toggle,#install{margin-left:6px;float:right;font:inherit;padding:6px 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;cursor:pointer}
 #side{display:flex;flex-direction:column;width:min(280px,40%);border-right:1px solid var(--line);min-height:0}
 #side #list{width:auto;flex:1;border:0}
 #find,#fit{font:inherit;margin:6px 8px 0;padding:6px;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
@@ -42,7 +48,7 @@ main.wide #side{display:none}
 </style>
 </head>
 <body>
-<header><button id="toggle" aria-expanded="true">Hide list</button><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
+<header><button id="install">Install app</button><button id="toggle" aria-expanded="true">Hide list</button><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
 <main><div id="side"><input id="find" type="search" placeholder="Find yacht or owner" aria-label="Find a yacht or owner"><button id="fit">Show whole fleet</button><ol id="list"></ol></div><div id="map"></div></main>
 <section id="info" aria-label="Yacht details" hidden><button id="close">Close</button><div id="details"></div></section>
 <script>
@@ -360,6 +366,20 @@ async function popup(b) {
   } catch {}
   if (selected === b.id) $('details').innerHTML = html(wind);
 }
+
+// Install button: uses the browser's own prompt where there is one, otherwise explains how
+let installPrompt = null;
+const installed = window.matchMedia?.('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+$('install').hidden = !!installed;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+$('install').onclick = async () => {
+  if (installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
+  alert(/iphone|ipad|ipod|macintosh/i.test(navigator.userAgent)
+    ? 'In Safari, tap the Share button, then “Add to Home Screen”.'
+    : 'Open the browser menu, then choose “Install app” or “Add to Home screen”.');
+};
+navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 refresh();
 setInterval(refresh, 60000);
