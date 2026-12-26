@@ -370,9 +370,16 @@ async function popup(b) {
 // Install button: uses the browser's own prompt where there is one, otherwise explains how
 let installPrompt = null;
 const installed = window.matchMedia?.('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
-$('install').hidden = !!installed;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
-window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+// Remember the install, so the button also stays hidden in the browser
+function setInstalled(yes) {
+  try { yes ? localStorage.setItem('sh2026-installed', '1') : localStorage.removeItem('sh2026-installed'); } catch {}
+  $('install').hidden = yes;
+}
+if (installed) setInstalled(true);
+else try { $('install').hidden = !!localStorage.getItem('sh2026-installed'); } catch {}
+// The browser only offers this when the app isn't installed, so show the button again
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; setInstalled(false); });
+window.addEventListener('appinstalled', () => setInstalled(true));
 $('install').onclick = async () => {
   if (installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
   alert(/iphone|ipad|ipod|macintosh/i.test(navigator.userAgent)

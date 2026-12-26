@@ -26,8 +26,23 @@ A single-page, installable web app for following the fleet on a phone, tablet or
 
 ## Install
 
-- **Android:** tap **Install app**, or use the browser menu.
-- **iPhone and iPad:** in Safari, tap **Share → Add to Home Screen**.
+Tap **Install app** at the top of the page. If nothing happens, use the browser menu:
+
+| Browser | Steps |
+|---|---|
+| Chrome (Android) | **⋮** → **Add to Home screen** → **Install** |
+| Samsung Internet | **☰** → **Add page to** → **Home screen** |
+| Brave (Android) | **⋮** → **Add to Home screen** or **Install app** |
+| Safari (iPhone, iPad) | **Share** → **Add to Home Screen** |
+
+Menu wording can differ between browser versions.
+
+If it doesn't install properly:
+
+- Check that `manifest.json`, `sw.js` and the icon files are next to `index.html`.
+- If you opened the page from a link inside another app, open it in your browser first.
+
+The **Install app** button is hidden inside the installed app. The browser version also hides it once it knows the app is installed.
 
 ## Changing the race
 
