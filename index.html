@@ -51,7 +51,8 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
 const rhumb = L.polyline([[-33.83,151.30],[-43.26,148.04],[-43.28,147.78],[-43.06,147.43],
   [-42.97,147.39],[-42.889,147.345]], {color: '#0b4f8a', weight: 2, dashArray: '8 6', interactive: false}).addTo(map);
 const weather = L.layerGroup();
-L.control.layers(null, {'Rhumb line': rhumb, 'Wind and pressure': weather}, {collapsed: false}).addTo(map);
+const scaleSwitch = L.layerGroup().addTo(map);
+L.control.layers(null, {'Rhumb line': rhumb, 'Wind and pressure': weather, 'Scale': scaleSwitch}, {collapsed: false}).addTo(map);
 const graph = L.control({position: 'bottomright'});
 graph.onAdd = () => {
   const d = L.DomUtil.create('div');
@@ -89,10 +90,30 @@ async function loadWeather() {
     graph.getContainer().textContent = 'Weather unavailable';
   }
 }
+map.on('overlayadd', e => { if (e.layer === scaleSwitch) { scale.addTo(map); drawScale(); } });
+map.on('overlayremove', e => { if (e.layer === scaleSwitch) scale.remove(); });
 map.on('overlayadd', e => { if (e.layer === weather) { graph.addTo(map); loadWeather(); } });
 map.on('overlayremove', e => { if (e.layer === weather) graph.remove(); });
 setInterval(loadWeather, 1800000);
-L.control.scale({metric: true, imperial: false}).addTo(map);
+// Scale bars in nautical miles and km
+const scale = L.control({position: 'topleft'});
+function drawScale() {
+  const y = map.getSize().y / 2;
+  const metres = map.distance(map.containerPointToLatLng([0, y]), map.containerPointToLatLng([100, y]));
+  scale.getContainer().innerHTML = [[1852, 'nm'], [1000, 'km']].map(([size, unit]) => {
+    const max = metres / size, pow = 10 ** Math.floor(Math.log10(max));
+    const nice = [5, 2, 1].find(n => n * pow <= max) * pow;
+    return `<div style="width:${Math.round(100 * nice / max)}px;border:2px solid currentColor;border-top:0;text-align:center;margin-top:3px;white-space:nowrap">${+nice.toPrecision(1)} ${unit}</div>`;
+  }).join('');
+}
+scale.onAdd = () => {
+  const d = L.DomUtil.create('div');
+  d.style.cssText = 'background:var(--bg);padding:2px 6px 5px;border-radius:4px;font-size:12px';
+  return d;
+};
+scale.addTo(map);
+drawScale();
+map.on('zoomend moveend resize', () => map.hasLayer(scaleSwitch) && drawScale());
 
 async function get(url) {
   const r = await fetch(url, {cache: 'no-store'});
