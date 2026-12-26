@@ -36,7 +36,7 @@ main.wide #side{display:none}
 <script>
 const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
 const START = new Date('2026-12-26T13:00:00+11:00');
-let raceId = new URLSearchParams(location.search).get('race');
+let raceId = new URLSearchParams(location.search).get('race') || '199';
 let names = {}, boats = [], selected = null, updated = null;
 const markers = {};
 const $ = id => document.getElementById(id);
@@ -155,7 +155,7 @@ async function refresh() {
     const status = await get(`${FEED}/races/${raceId}/at/live/status`);
     const rows = find(status, o => pick(o,'lat','latitude') !== undefined && pick(o,'lon','lng','longitude') !== undefined);
     if (!rows.length) throw new Error('the feed has no positions yet');
-    boats = rows.map(p => {
+    boats = rows.filter(p => p.raceid === undefined || String(p.raceid) === String(raceId)).map(p => {
       const id = pick(p, 'raceentryid', 'entryid', 'id'), e = names[id] || {};
       return {id,
         name: pick(e,'name','yachtname','boatname') ?? pick(p,'name','yachtname') ?? 'Yacht ' + id,
@@ -163,7 +163,8 @@ async function refresh() {
         type: pick(e,'design','yachttype','type','class') ?? '',
         lat: num(pick(p,'lat','latitude')), lon: num(pick(p,'lon','lng','longitude')),
         sog: num(pick(p,'sog','speedoverground','speed','speedknots')),
-        cog: num(pick(p,'cog','courseoverground','course','heading','bearing')), dtg: num(p.dtg), status: String(p.status ?? '')};
+        cog: num(pick(p,'cog','courseoverground','course','heading','bearing')), dtg: num(pick(p,'distancetogo','dtg')), cats: p.categories || [],
+        status: p.isretired ? 'Retired' : p.isfinished ? 'Finished' : String(p.racestatus ?? p.status ?? '')};
     }).filter(b => b.lat !== null && b.lon !== null).sort(order);
     updated = new Date();
     draw();
@@ -216,6 +217,14 @@ function select(id) {
   popup(b);
 }
 
+// Handicap rows from the feed. A place of 0 means none has been published yet.
+function handicap(b) {
+  const place = n => n > 0 ? n : 'not yet';
+  return b.cats.filter(c => !/line honours/i.test(c.name)).map(c =>
+    `<tr><td>${esc(c.name)}${c.division !== '' ? ' div ' + esc(c.division) : ''}</td><td>${c.division !== ''
+      ? `${place(c.divPlace)} in division, ${place(c.catPlace)} overall` : `${place(c.catPlace)}`}</td></tr>`).join('');
+}
+
 async function popup(b) {
   const mins = Math.max(0, Math.floor((Date.now() - START) / 60000));
   const elapsed = retired(b) || done(b) ? 'See official results'
@@ -224,6 +233,7 @@ async function popup(b) {
     <tr><td>Place on the water</td><td>${boats.findIndex(x => x.id === b.id) + 1} of ${boats.length}</td></tr>
     <tr><td>To go</td><td>${b.dtg === null ? 'No data' : b.dtg.toFixed(1) + ' nm'}</td></tr>
     <tr><td>Position</td><td>${Math.abs(b.lat).toFixed(3)}° S, ${b.lon.toFixed(3)}° E</td></tr>
+    ${handicap(b)}
     <tr><td>Elapsed</td><td>${elapsed}</td></tr>
     <tr><td>Speed</td><td>${b.sog === null ? 'No data' : b.sog.toFixed(1) + ' kn'}</td></tr>
     <tr><td>Course over ground</td><td>${b.cog === null ? 'No data' : Math.round(b.cog) + '°'}</td></tr>
