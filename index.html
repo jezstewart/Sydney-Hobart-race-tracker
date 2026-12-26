@@ -21,6 +21,8 @@ main{flex:1;display:flex;min-height:0}
 #list button.on{background:var(--sel)}
 #list small{display:block;opacity:.75}
 #map{flex:1}
+main.wide #side{display:none}
+#toggle{float:right;font:inherit;padding:6px 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;cursor:pointer}
 #side{display:flex;flex-direction:column;width:min(280px,40%);border-right:1px solid var(--line);min-height:0}
 #side #list{width:auto;flex:1;border:0}
 #find,#fit{font:inherit;margin:6px 8px 0;padding:6px;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
@@ -29,7 +31,7 @@ main{flex:1;display:flex;min-height:0}
 </style>
 </head>
 <body>
-<header><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
+<header><button id="toggle" aria-expanded="true">Hide list</button><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
 <main><div id="side"><input id="find" type="search" placeholder="Find a yacht" aria-label="Find a yacht"><button id="fit">Show whole fleet</button><ol id="list"></ol></div><div id="map"></div></main>
 <script>
 const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
@@ -116,6 +118,12 @@ function filter() {
   for (const li of $('list').querySelectorAll('li[data-name]')) li.hidden = !li.dataset.name.includes(q);
 }
 $('find').oninput = filter;
+$('toggle').onclick = () => {
+  const hidden = document.querySelector('main').classList.toggle('wide');
+  $('toggle').textContent = hidden ? 'Show list' : 'Hide list';
+  $('toggle').setAttribute('aria-expanded', !hidden);
+  map.invalidateSize();
+};
 $('fit').onclick = () => boats.length && map.fitBounds(boats.map(b => [b.lat, b.lon]), {padding: [30, 30]});
 const num = v => v === undefined ? null : Number.isFinite(+v) ? +v : null;
 
