@@ -21,6 +21,8 @@ main{flex:1;display:flex;min-height:0}
 #list button.on{background:var(--sel)}
 #list small{display:block;opacity:.75}
 #map{flex:1}
+#list li.row{display:flex;align-items:stretch}
+#list button.star{width:34px;flex:none;text-align:center;font-size:20px}
 main.wide #side{display:none}
 #toggle{float:right;font:inherit;padding:6px 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;cursor:pointer}
 #side{display:flex;flex-direction:column;width:min(280px,40%);border-right:1px solid var(--line);min-height:0}
@@ -159,6 +161,27 @@ legend.onAdd = () => {
 };
 legend.addTo(map);
 
+// Favourites are saved in this browser
+let favs = new Set();
+try { favs = new Set(JSON.parse(localStorage.getItem('sh2026-favs') || '[]')); } catch {}
+function toggleFav(id) {
+  favs.delete(String(id)) || favs.add(String(id));
+  try { localStorage.setItem('sh2026-favs', JSON.stringify([...favs])); } catch {}
+  draw();
+}
+
+// Trail of the selected yacht
+const trail = L.polyline([], {color: '#000', weight: 3, opacity: .7, interactive: false}).addTo(map);
+let trailFor = null;
+async function loadTrail(id) {
+  trailFor = id;
+  try {
+    const points = await get(`${FEED}/races/${raceId}/entries/${id}/track/at/live`);
+    if (trailFor === id) trail.setLatLngs(points.filter(p => p.latitude && p.longitude).map(p => [p.latitude, p.longitude]));
+  } catch { if (trailFor === id) trail.setLatLngs([]); }
+}
+map.on('popupclose', () => { trailFor = null; trail.setLatLngs([]); });
+
 const retired = b => /retir|dnf|dns|withdr/i.test(b.status);
 const done = b => /finish/i.test(b.status);
 function order(a, b) {
@@ -183,13 +206,20 @@ async function refresh() {
         sail: pick(e,'sailnumber','sailno','sail') ?? '',
         type: pick(e,'design','yachttype','type','class') ?? '',
         lat: num(pick(p,'lat','latitude')), lon: num(pick(p,'lon','lng','longitude')),
+        time: p.racetime,
         sog: num(pick(p,'sog','speedoverground','speed','speedknots')),
         cog: num(pick(p,'cog','courseoverground','course','heading','bearing')), dtg: num(pick(p,'distancetogo','dtg')), cats: p.categories || [],
         status: p.isretired ? 'Retired' : p.isfinished ? 'Finished' : String(p.racestatus ?? p.status ?? '')};
     }).filter(b => b.lat !== null && b.lon !== null).sort(order);
     updated = new Date();
     draw();
-    $('msg').textContent = `${boats.length} of ${Object.keys(names).length} entries on the map. Checked ${updated.toLocaleTimeString()}`;
+    // Feed times are Sydney time (AEDT)
+    const latest = boats.map(b => b.time).filter(Boolean).sort().pop();
+    const age = latest ? Math.max(0, Math.round((Date.now() - new Date(latest + '+11:00')) / 60000)) : null;
+    $('msg').textContent = `${boats.length} of ${Object.keys(names).length} entries on the map. ` +
+      (latest ? `Positions as at ${latest.slice(11, 16)} Sydney time (${age} min old${age > 30 ? ', may have stalled' : ''}). ` : '') +
+      `Checked ${updated.toLocaleTimeString()}`;
+    if (trailFor !== null) loadTrail(trailFor);
   } catch (err) {
     $('msg').textContent = `Couldn’t update: ${err.message}.` + (updated ? ` Showing ${updated.toLocaleTimeString()} positions.` : '');
   }
@@ -220,15 +250,29 @@ function draw() {
     li.innerHTML = `<button class="${b.id === selected ? 'on' : ''}"><b>${dot(group(b))} ${retired(b) ? '' : i + 1 + '. '}${esc(b.name)}</b>
       <small>${retired(b) ? 'Retired' : done(b) ? 'Finished' : b.dtg === null ? '' : b.dtg.toFixed(1) + ' nm to go' + gap}</small></button>`;
     li.firstChild.onclick = () => { map.setView([b.lat, b.lon], Math.max(map.getZoom(), 9)); select(b.id); };
+    li.className = 'row';
+    const fav = favs.has(String(b.id));
+    if (fav) li.classList.add('fav');
+    const star = document.createElement('button');
+    star.className = 'star';
+    star.textContent = fav ? '★' : '☆';
+    star.setAttribute('aria-label', 'Favourite ' + b.name);
+    star.setAttribute('aria-pressed', fav);
+    star.onclick = () => toggleFav(b.id);
+    li.append(star);
     $('list').append(li);
     if (!markers[b.id]) {
       markers[b.id] = L.circleMarker([b.lat, b.lon], {radius: 7, weight: 2, color: '#fff', fillOpacity: 1})
         .addTo(map).bindPopup('');
       markers[b.id].on('click', () => select(b.id));
     }
+    markers[b.id].setRadius(favs.has(String(b.id)) ? 12 : 7);
+    if (favs.has(String(b.id))) markers[b.id].bringToFront();
     markers[b.id].setLatLng([b.lat, b.lon]).setStyle({fillColor: COLOURS[group(b)], color: i === 0 && !retired(b) ? '#000' : '#fff', weight: i === 0 ? 4 : 2});
     if (markers[b.id].isPopupOpen()) popup(b);
   });
+  // Favourites move to the top, keeping their race places
+  $('list').firstElementChild?.after(...$('list').querySelectorAll('li.fav'));
   filter();
   $('list').scrollTop = scroll;
 }
@@ -239,6 +283,7 @@ function select(id) {
   draw();
   markers[id].openPopup();
   popup(b);
+  loadTrail(id);
 }
 
 // Handicap rows from the feed. A place of 0 means none has been published yet.
