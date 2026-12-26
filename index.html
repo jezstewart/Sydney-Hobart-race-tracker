@@ -21,6 +21,13 @@ main{flex:1;display:flex;min-height:0}
 #list button.on{background:var(--sel)}
 #list small{display:block;opacity:.75}
 #map{flex:1}
+#info{position:relative;flex:none;max-height:40%;overflow-y:auto;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));border-top:3px solid #d7263d}
+#info[hidden]{display:none}
+#close{position:absolute;top:6px;right:8px;font:inherit;padding:4px 10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+#details>b{font-size:16px}
+#details tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px 12px}
+#details tr{display:flex;flex-direction:column}
+#details td:first-child{font-size:11px;opacity:.7}
 #list li.row{display:flex;align-items:stretch}
 #list button.star{width:34px;flex:none;text-align:center;font-size:20px}
 main.wide #side{display:none}
@@ -35,6 +42,7 @@ main.wide #side{display:none}
 <body>
 <header><button id="toggle" aria-expanded="true">Hide list</button><h1>Sydney to Hobart 2026</h1><div id="msg" role="status">Finding the race…</div></header>
 <main><div id="side"><input id="find" type="search" placeholder="Find yacht or owner" aria-label="Find a yacht or owner"><button id="fit">Show whole fleet</button><ol id="list"></ol></div><div id="map"></div></main>
+<section id="info" aria-label="Yacht details" hidden><button id="close">Close</button><div id="details"></div></section>
 <script>
 const FEED = 'https://feeds.cycaracing.com/v2';   // change this if you use a proxy
 const START = new Date('2026-12-26T13:00:00+11:00');
@@ -201,7 +209,16 @@ async function loadTrail(id) {
     if (trailFor === id) trail.setLatLngs(points.filter(p => p.latitude && p.longitude).map(p => [p.latitude, p.longitude]));
   } catch { if (trailFor === id) trail.setLatLngs([]); }
 }
-map.on('popupclose', () => { trailFor = null; trail.setLatLngs([]); });
+// Ring around the selected yacht, and the button that closes its details
+const halo = L.circleMarker([0, 0], {radius: 18, color: '#ff00aa', weight: 4, fill: false, interactive: false});
+$('close').onclick = () => {
+  selected = trailFor = null;
+  trail.setLatLngs([]);
+  halo.remove();
+  $('info').hidden = true;
+  map.invalidateSize();
+  draw();
+};
 
 const retired = b => /retir|dnf|dns|withdr/i.test(b.status);
 const done = b => /finish/i.test(b.status);
@@ -285,13 +302,13 @@ function draw() {
     $('list').append(li);
     if (!markers[b.id]) {
       markers[b.id] = L.circleMarker([b.lat, b.lon], {radius: 7, weight: 2, color: '#fff', fillOpacity: 1})
-        .addTo(map).bindPopup('');
+        .addTo(map);
       markers[b.id].on('click', () => select(b.id));
     }
     markers[b.id].setRadius(favs.has(String(b.id)) ? 12 : 7);
     if (favs.has(String(b.id))) markers[b.id].bringToFront();
     markers[b.id].setLatLng([b.lat, b.lon]).setStyle({fillColor: COLOURS[group(b)], color: i === 0 && !retired(b) ? '#000' : '#fff', weight: i === 0 ? 4 : 2});
-    if (markers[b.id].isPopupOpen()) popup(b);
+    if (b.id === selected) { halo.setLatLng([b.lat, b.lon]); popup(b); }
   });
   // Favourites move to the top, keeping their race places
   $('list').firstElementChild?.after(...$('list').querySelectorAll('li.fav'));
@@ -303,8 +320,12 @@ function select(id) {
   selected = id;
   const b = boats.find(x => x.id === id);
   draw();
-  markers[id].openPopup();
+  halo.setLatLng([b.lat, b.lon]).addTo(map);
+  $('info').hidden = false;
+  $('info').scrollTop = 0;
   popup(b);
+  map.invalidateSize();
+  map.panInside([b.lat, b.lon], {padding: [40, 40]});
   loadTrail(id);
 }
 
@@ -329,13 +350,13 @@ async function popup(b) {
     <tr><td>Speed</td><td>${b.sog === null ? 'No data' : b.sog.toFixed(1) + ' kn'}</td></tr>
     <tr><td>Course over ground</td><td>${b.cog === null ? 'No data' : Math.round(b.cog) + '°'}</td></tr>
     <tr><td>Wind (model)</td><td>${wind}</td></tr></table>`;
-  markers[b.id].setPopupContent(html('Loading…'));
+  $('details').innerHTML = html('Loading…');
   let wind = 'Unavailable';
   try {
     const c = (await get(`https://api.open-meteo.com/v1/forecast?latitude=${b.lat}&longitude=${b.lon}&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=kn`)).current;
     wind = `${Math.round(c.wind_speed_10m)} kn from ${Math.round(c.wind_direction_10m)}°`;
   } catch {}
-  markers[b.id].setPopupContent(html(wind));
+  if (selected === b.id) $('details').innerHTML = html(wind);
 }
 
 refresh();
