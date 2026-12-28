@@ -1,6 +1,6 @@
 {
- "name": "Sydney to Hobart 2026",
- "short_name": "S2H 2026",
+ "name": "Sydney to Hobart",
+ "short_name": "S2H",
  "start_url": "./",
  "scope": "./",
  "display": "fullscreen",

@@ -1,4 +1,4 @@
-# Sydney to Hobart 2026 tracker
+# Sydney to Hobart tracker
 
 A single-page, installable web app for following the fleet on a phone, tablet or computer.
 
@@ -8,6 +8,8 @@ A single-page, installable web app for following the fleet on a phone, tablet or
 - Fleet list in order on the water, with a separate retired section
 - Search by yacht or owner, and favourites
 - Tap a yacht for owner, division, handicap places, speed, course, distance to go, elapsed time, wind and track trail
+- Show the whole fleet or one division
+- Start and finish lines (approximate)
 - Rhumb line, wind and pressure overlay, and a nautical mile / km scale (each can be switched off)
 
 ## Files
@@ -46,7 +48,9 @@ The **Install app** button is hidden inside the installed app. The browser versi
 
 ## Changing the race
 
-The app is set to race `199` (2026). To view another race, add `?race=NUMBER` to the address. For a new year, also change the start time (`START`), the title and the race number in `index.html`.
+Tap the **Race** button, enter the race number and confirm. The number is remembered in that browser. The start time and year come from the feed.
+
+To find a number, open the official tracker with your browser's developer tools on the **Network** tab, and look for `races/NUMBER`. Check the start date and status, as more than one number can share a start time.
 
 ## Data sources
 
